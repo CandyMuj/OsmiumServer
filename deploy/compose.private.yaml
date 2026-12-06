@@ -1,4 +1,6 @@
-# Osmium 私人部署编排: 主服务端 + 中继节点
+# Osmium 完整私有部署编排: 主服务端 + 中继节点(自建全套)
+# 加入官方社区、仅部署中继节点请改用 deploy/compose.community.yaml
+# 部署时复制为默认文件名: cp compose.private.yaml compose.yaml(compose.yaml 不入版本控制)
 # 本仓库自包含: deploy/(部署产物) 与根目录源码(src/、OsmiumRelay/、package.json) 同级
 # 更新服务端代码时,git pull 最新代码后在 deploy/ 目录 docker compose up -d --build 重新构建即可
 name: osmium
@@ -46,7 +48,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.relay
-    image: osmium-community-relay:local
+    image: osmium-relay:local
     container_name: osmium-relay
     restart: unless-stopped
     env_file: .env

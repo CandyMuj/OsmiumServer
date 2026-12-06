@@ -1,0 +1,33 @@
+# Osmium 官方社区中继编排: 仅部署中继节点,接入官方社区(https://contrib.osmiumremote.org)
+# 完整自建主服务端 + 中继请改用 deploy/compose.private.yaml
+# 部署时复制为默认文件名: cp compose.community.yaml compose.yaml(compose.yaml 不入版本控制)
+# 原始官方部署文档: https://contrib.osmiumremote.org/deploy
+name: osmium
+
+services:
+  osmium-relay:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.relay
+    image: osmium-relay:local
+    container_name: osmium-relay
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # 以下为固定配置,无需调整(官方社区主服务端接入地址,勿改动)
+      RELAY_MAIN_ORIGIN: https://api.osmiumremote.org
+      RELAY_CONFIG_FILE: /app/data/node.json
+      RELAY_TLS_CERT: /app/certs/fullchain.pem
+      RELAY_TLS_KEY: /app/certs/privkey.pem
+    ports:
+      - "${RELAY_USER_PORT:-49383}:49383"   # 中继用户端口(宿主机端口取自 .env.community;容器内固定 49383,与 node.json 的 userPort 一致)
+    volumes:
+      - ./data/relay-data:/app/data
+      - ./data/certs:/app/certs:ro
+    healthcheck:
+      # 中继管理端口 /health(204 = 已注册验证且心跳正常;管理端口取自 node.json 的 managementPort,仅在容器内 127.0.0.1 监听,不映射宿主机)
+      test: ["CMD", "node", "-e", 'const c=JSON.parse(require("node:fs").readFileSync("/app/data/node.json","utf8"));fetch("http://127.0.0.1:"+c.managementPort+"/health").then(r=>process.exit(r.status===204?0:1)).catch(()=>process.exit(1))']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
