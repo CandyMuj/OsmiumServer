@@ -1,0 +1,72 @@
+# Osmium 私人部署编排: 主服务端 + 中继节点
+# 本仓库自包含: deploy/(部署产物) 与根目录源码(src/、OsmiumRelay/、package.json) 同级
+# 更新服务端代码时,git pull 最新代码后在 deploy/ 目录 docker compose up -d --build 重新构建即可
+name: osmium
+
+services:
+  osmium-server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.server
+    image: osmium-server:local
+    container_name: osmium-server
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # 以下为固定配置,无需调整
+      PUBLIC_ORIGIN: https://${DOMAIN}:${SERVER_PORT:-443}
+      CONTRIBUTOR_ORIGIN: https://${DOMAIN}:${PORTAL_PORT:-49382}
+      CONTRIBUTOR_HOST: 0.0.0.0
+      ADMIN_HOST: 0.0.0.0
+      ADMIN_PORT: "49384"
+      REDIS_ENABLED: "false"
+      MAIN_TLS_CERT: /app/certs/fullchain.pem
+      MAIN_TLS_KEY: /app/certs/privkey.pem
+      CONTRIBUTOR_TLS_CERT: /app/certs/fullchain.pem
+      CONTRIBUTOR_TLS_KEY: /app/certs/privkey.pem
+      RELAY_CONTROL_ORIGIN_FILE: /app/data/control-origin.json
+      RELAY_GEO_CITY_DB: /app/data/geo/dbip-city-lite.mmdb
+      RELAY_GEO_ASN_DB: /app/data/geo/dbip-asn-lite.mmdb
+    ports:
+      - "${SERVER_PORT:-443}:443"   # 主服务端 HTTPS(宿主机端口取自 .env;容器内固定 443)
+      - "${PORTAL_PORT:-49382}:49382"   # 贡献者门户(容器内固定 49382)
+      - "${ADMIN_BIND:-127.0.0.1}:${ADMIN_PORT:-49384}:49384"   # 管理后台(容器内固定 49384),默认仅宿主机回环可访问;公网开放改 .env 的 ADMIN_BIND=0.0.0.0
+    volumes:
+      - ./data/server-data:/app/data
+      - ./data/certs:/app/certs:ro
+    healthcheck:
+      # 主服务端 /health(容器内 443 为 HTTPS,本地探针关闭证书校验)
+      test: ["CMD", "node", "-e", 'const h=require("node:https");const r=h.get({host:"127.0.0.1",port:443,path:"/health",rejectUnauthorized:false},x=>{x.resume();process.exit(x.statusCode===200?0:1)});r.on("error",()=>process.exit(1));r.setTimeout(5000,()=>process.exit(1));']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  osmium-relay:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.relay
+    image: osmium-community-relay:local
+    container_name: osmium-relay
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # 以下为固定配置,无需调整
+      RELAY_MAIN_ORIGIN: https://${DOMAIN}:${SERVER_PORT:-443}
+      RELAY_CONFIG_FILE: /app/data/node.json
+      RELAY_TLS_CERT: /app/certs/fullchain.pem
+      RELAY_TLS_KEY: /app/certs/privkey.pem
+    depends_on:
+      - osmium-server
+    ports:
+      - "${RELAY_USER_PORT:-49383}:49383"   # 中继用户端口(宿主机端口取自 .env;容器内固定 49383,与 node.json 的 userPort 一致)
+    volumes:
+      - ./data/relay-data:/app/data
+      - ./data/certs:/app/certs:ro
+    healthcheck:
+      # 中继管理端口 /health(204 = 已注册验证且心跳正常;端口来自 node.json 的 managementPort)
+      test: ["CMD", "node", "-e", 'fetch("http://127.0.0.1:49382/health").then(r=>process.exit(r.status===204?0:1)).catch(()=>process.exit(1))']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s

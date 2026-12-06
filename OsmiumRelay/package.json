@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=24" },
-  "files": ["src/node.mjs", "Dockerfile", ".dockerignore", "relay.env.example"],
+  "files": ["src/node.mjs", "relay.env.example"],
   "scripts": {
     "start": "node --env-file-if-exists=.env src/node.mjs",
     "test": "node --test src/node.test.mjs"

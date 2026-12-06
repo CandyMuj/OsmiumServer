@@ -1,0 +1,16 @@
+# 主服务端镜像(构建上下文 = 仓库根目录,源码位于根目录 src/ 与 package.json)
+# 多阶段构建: 依赖安装独立成层,package.json 未变更时直接命中缓存,跳过安装
+FROM node:24-bookworm-slim AS deps
+WORKDIR /app
+COPY package.json ./
+RUN --mount=type=cache,target=/root/.npm npm install --omit=dev --ignore-scripts
+
+FROM node:24-bookworm-slim
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json ./
+COPY src ./src
+ENV HOST=0.0.0.0
+ENV PORT=443
+ENV SQLITE_DB_PATH=/app/data/osmium.db
+CMD ["node", "src/server.mjs"]

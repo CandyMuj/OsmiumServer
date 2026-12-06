@@ -1,0 +1,18 @@
+# 中继节点镜像(构建上下文 = 仓库根目录,源码位于 OsmiumRelay/)
+# 多阶段构建: 依赖安装独立成层,package.json 未变更时直接命中缓存,跳过安装
+# 仓库暂无 package-lock.json,故用 npm install 而非 npm ci
+FROM node:24-bookworm-slim AS deps
+WORKDIR /build
+COPY OsmiumRelay/package.json ./
+RUN --mount=type=cache,target=/root/.npm npm install --omit=dev --ignore-scripts && mkdir -m 0700 data
+
+FROM node:24-bookworm-slim
+WORKDIR /app
+COPY OsmiumRelay/package.json ./
+COPY --from=deps /build/node_modules ./node_modules
+COPY --from=deps --chown=1000:1000 /build/data ./data
+COPY OsmiumRelay/src/node.mjs ./src/node.mjs
+USER node
+ENV RELAY_DATA_DIR=/app/data
+VOLUME ["/app/data"]
+CMD ["node", "src/node.mjs"]
