@@ -110,6 +110,7 @@ certbot certonly --standalone -d osmium.example.com
 # 复制到部署目录
 cp /etc/letsencrypt/live/osmium.example.com/fullchain.pem deploy/data/certs/
 cp /etc/letsencrypt/live/osmium.example.com/privkey.pem deploy/data/certs/
+chmod 644 deploy/data/certs/*.pem   # 中继容器以非 root 运行,证书与私钥须容器内可读
 ```
 
 主服务端、门户、中继用户端口共用同一张证书(SAN 含 `DOMAIN` 即可)。注意:主服务端与门户在启动时读取证书,续签后需重启容器生效(`docker compose restart`);中继侧每 60 秒自动重载,无需重启。
@@ -199,6 +200,8 @@ docker exec osmium-relay node -e "fetch('http://127.0.0.1:49382/health').then(r 
 | `CONTRIBUTOR_HOST` | `0.0.0.0` | 门户监听地址(容器内) |
 | `ADMIN_HOST` | `0.0.0.0` | 管理后台容器内监听地址(对外可达性由宿主机绑定的 `ADMIN_BIND` 控制) |
 | `ADMIN_PORT` | `49384` | 管理后台容器内监听端口(固定,不随 .env 变化) |
+| `ADMIN_TLS_CERT` / `ADMIN_TLS_KEY` | `/app/certs/*.pem` | 管理后台证书(容器内路径;与主站共用同一张证书) |
+| `ADMIN_ORIGIN` | `https://127.0.0.1:49384` | 管理后台自身引用地址(回环访问;若 `ADMIN_BIND` 改公网开放,改为 `https://<DOMAIN>:<ADMIN_PORT>`) |
 | `REDIS_ENABLED` | `false` | 单机内存缓存模式 |
 | `MAIN_TLS_CERT` / `MAIN_TLS_KEY` | `/app/certs/*.pem` | 主服务端证书(容器内路径) |
 | `CONTRIBUTOR_TLS_CERT` / `CONTRIBUTOR_TLS_KEY` | `/app/certs/*.pem` | 门户证书(容器内路径) |
@@ -246,10 +249,11 @@ docker exec osmium-relay node -e "fetch('http://127.0.0.1:49382/health').then(r 
 - **节点一直无法 verified**:核对 `node.json` 的 `id`/`password`/`ip` 与门户生成的一致,`userPort` 与 compose 映射一致;确认 `control-origin.json` 的 `address` 为服务器公网 IPv4
 - **节点一直显示测速中**:检查服务器出站 443 可达性,确认 `RELAY_SPEED_PROBES` 端点可用
 - **中继报权限错误**:执行 `chown -R 1000:1000 deploy/data/relay-data`
+- **中继报 cannot read certs/privkey.pem(权限错误)**:执行 `chmod 644 deploy/data/certs/*.pem`,中继容器以非 root 运行,证书须可读
 - **中继与主服务端同机但连不上**:中继经公网连接主服务端,确认服务器能访问自身公网 IP(hairpin),且防火墙放行回环
 - **修改 .env 后不生效**:重新执行 `docker compose up -d` 使容器重建
 - **数据备份**:停止容器后备份整个 `deploy/data/`(主服务端数据在 `server-data/`,中继配置与凭证在 `relay-data/`)
-- **怎么访问管理后台/中继管理端口**:管理后台在宿主机本机访问 `http://127.0.0.1:<ADMIN_PORT>`;中继管理端口未映射,用 `docker exec osmium-relay node -e "fetch('http://127.0.0.1:49382/health').then(r => console.log(r.status))"` 访问
+- **怎么访问管理后台/中继管理端口**:管理后台在宿主机本机访问 `https://127.0.0.1:<ADMIN_PORT>`(HTTPS,与主站共用证书;回环访问时证书不匹配 IP 属正常,忽略警告即可);中继管理端口未映射,用 `docker exec osmium-relay node -e "fetch('http://127.0.0.1:49382/health').then(r => console.log(r.status))"` 访问
 
 ## 官方社区中继(方式二)
 
@@ -313,6 +317,7 @@ chown -R 1000:1000 deploy/data/relay-data
 ```bash
 cp /path/to/fullchain.pem deploy/data/certs/
 cp /path/to/privkey.pem deploy/data/certs/
+chmod 644 deploy/data/certs/*.pem   # 中继容器以非 root 运行,证书与私钥须容器内可读
 ```
 
 替换证书文件后无需重启,中继在新连接建立时自动读取新证书。
@@ -366,6 +371,7 @@ docker exec osmium-relay node -e "fetch('http://127.0.0.1:49382/health').then(r 
 - **节点一直无法 verified**:核对 `node.json` 的 `id`/`password`/`ip` 与门户生成的一致;确认证书 SAN 匹配登记的域名或公网 IPv4;确认用户端口已放行,且节点出站公网 IPv4 与登记一致
 - **节点一直显示测速中**:检查节点 DNS 解析与出站 HTTPS 可达性
 - **中继报权限错误**:执行 `chown -R 1000:1000 deploy/data/relay-data`
+- **中继报 cannot read certs/privkey.pem(权限错误)**:执行 `chmod 644 deploy/data/certs/*.pem`,中继容器以非 root 运行,证书须可读
 - **修改 .env 后不生效**:重新执行 `docker compose up -d` 使容器重建
 - **怎么访问中继管理端口**:未映射宿主机,用 `docker exec osmium-relay node -e "fetch('http://127.0.0.1:<管理端口>/health').then(r => console.log(r.status))"` 访问
 

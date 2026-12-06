@@ -21,6 +21,9 @@ services:
       CONTRIBUTOR_HOST: 0.0.0.0
       ADMIN_HOST: 0.0.0.0
       ADMIN_PORT: "49384"
+      ADMIN_TLS_CERT: /app/certs/fullchain.pem
+      ADMIN_TLS_KEY: /app/certs/privkey.pem
+      ADMIN_ORIGIN: https://127.0.0.1:49384
       REDIS_ENABLED: "false"
       MAIN_TLS_CERT: /app/certs/fullchain.pem
       MAIN_TLS_KEY: /app/certs/privkey.pem
