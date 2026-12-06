@@ -69,6 +69,8 @@ deploy/
 | `RELAY_USER_PORT`(默认 49383) | 中继节点(`osmium-relay`) | 入站 | 公网放行 | 中继用户端口(客户端数据中转) |
 | `managementPort`(默认 49382,见 `node.json`) | 中继节点(`osmium-relay`) | — | 不开放 | 中继管理端口,仅在**中继容器内** 127.0.0.1 监听,不映射宿主机;与门户的 `PORTAL_PORT` 互不冲突,用 `docker exec` 访问 |
 
+> 以上端口均为 **TCP**,无需放行 UDP。
+
 ### 部署步骤
 
 > 除第 5 步外,以下命令均在**仓库根目录**执行;compose 命令均在 `deploy/` 目录执行。
@@ -80,7 +82,7 @@ cp deploy/compose.private.yaml deploy/compose.yaml   # 编排文件复制为默�
 cp deploy/.env.private.example deploy/.env           # 模板复制为实际配置文件(.env 不入版本控制)
 ```
 
-必改两项,其余按需:
+必改三项,其余按需:
 
 ```bash
 # 生成 96 位十六进制密钥,粘贴到 deploy/.env 的 APP_SECRET=
@@ -88,8 +90,9 @@ openssl rand -hex 48
 ```
 
 - `DOMAIN`:你的域名(证书 SAN 须包含该域名),如 `osmium.example.com`
+- `GEETEST_CAPTCHA_ID` / `GEETEST_CAPTCHA_KEY`:门户登录/注册必需的极验人机验证(geetest.com 免费申请);未配置时登录接口返回 503、登录按钮不可用
 - 端口:所有端口集中在 .env 的「端口与绑定」一节(默认 443/49382/49383),仅控制宿主机映射,容器内端口保持默认不动
-- 注册策略:需要在门户创建账号时,开启 `OSMIUM_REGISTRATION_ENABLED=true` 并配置人机验证密钥(见[配置参数说明](#配置参数说明))
+- 注册策略:门户默认关闭网页注册;推荐用仓库自带的本地预置工具创建账号,跳过注册环节(见第 7 步),如确需网页注册,开启 `OSMIUM_REGISTRATION_ENABLED=true`(见[配置参数说明](#配置参数说明));两种方式登录均需已配置极验(见上方必改项)
 
 #### 第 2 步:初始化数据目录
 
@@ -144,11 +147,20 @@ docker compose up -d --build osmium-server
 docker compose logs -f osmium-server
 ```
 
-#### 第 7 步:在门户创建节点
+#### 第 7 步:登录门户并创建节点
 
-1. 浏览器打开 `https://<域名>:49382`,注册并登录(需第 1 步开启注册)
-2. 进入「我的节点」→「创建节点」,填写:节点名称、公网 IPv4(服务器公网 IP)、管理端口 `49382`、用户端口 `49383`(保持默认;宿主机映射由 .env 的 `RELAY_USER_PORT` 控制)、最高上行/下行带宽
-3. 创建成功后立即点击「复制节点配置」,把其中的 `id` 与 `password` 填入 `deploy/data/relay-data/node.json`,`ip`、端口与门户登记保持一致
+1. 私有部署默认关闭网页注册,推荐用仓库自带工具在本地预置门户账号,跳过注册环节(无需开启注册开关与邮件配置;登录仍需极验,见第 1 步必改项):
+
+   ```bash
+   docker exec -i osmium-server node src/provision-local.mjs contributor <<'EOF'
+   {"email":"admin@example.com","password":"你的密码至少12位"}
+   EOF
+   ```
+
+   输出 `account.id` 即创建成功。也可在第 1 步开启 `OSMIUM_REGISTRATION_ENABLED=true` 走网页注册(需配置 Turnstile 密钥)。
+2. 浏览器打开 `https://<域名>:49382`,用邮箱 + 密码登录
+3. 进入「我的节点」→「创建节点」,填写:节点名称、公网 IPv4(服务器公网 IP)、管理端口 `49382`、用户端口 `49383`(保持默认;宿主机映射由 .env 的 `RELAY_USER_PORT` 控制)、最高上行/下行带宽
+4. 创建成功后立即点击「复制节点配置」,把其中的 `id` 与 `password` 填入 `deploy/data/relay-data/node.json`,`ip`、端口与门户登记保持一致
 
 #### 第 8 步:启动中继
 
@@ -179,14 +191,15 @@ docker exec osmium-relay node -e "fetch('http://127.0.0.1:49382/health').then(r 
 |---|---|---|
 | `DOMAIN` | 必改 | 服务器域名,证书 SAN 须包含;`PUBLIC_ORIGIN`、`RELAY_MAIN_ORIGIN`、门户地址均由它拼出 |
 | `APP_SECRET` | 必改 | 至少 32 位随机字符;账户会话、节点鉴权、路由签发均依赖它,泄露需更换 |
+| `GEETEST_CAPTCHA_ID` / `GEETEST_CAPTCHA_KEY` | 必改 | 门户登录/注册必需的极验人机验证(geetest.com 免费申请);未配置时登录接口返回 503、登录按钮不可用 |
 | `SERVER_PORT` | `443` | 主服务端 HTTPS 端口(宿主机侧;容器内固定 443);`PUBLIC_ORIGIN`、`RELAY_MAIN_ORIGIN` 由它拼出,改端口只改这一处 |
 | `PORTAL_PORT` | `49382` | 贡献者门户端口(宿主机侧;门户应用固定监听容器内 49382) |
 | `RELAY_USER_PORT` | `49383` | 中继用户端口(宿主机侧;容器内固定 49383,`node.json` 的 `userPort` 保持默认即可) |
 | `ADMIN_PORT` | `49384` | 管理后台端口(宿主机侧;容器内固定 49384) |
 | `ADMIN_BIND` | `127.0.0.1` | 管理后台绑定地址:默认仅宿主机回环可访问,外部不可达;确需公网访问时改为 `0.0.0.0` |
-| `OSMIUM_REGISTRATION_ENABLED` | 注释(默认关) | 开启后门户允许注册新账号 |
+| `OSMIUM_REGISTRATION_ENABLED` | 注释(默认关) | 开启后门户允许网页注册新账号;本地预置账号(见部署步骤第 7 步)不受此开关影响 |
 | `OSMIUM_EMAIL_VERIFICATION_ENABLED` | 注释(默认开) | 设为 `false` 可跳过注册邮箱验证,免配 SMTP |
-| `CONTRIBUTOR_TURNSTILE_SITE_KEY` / `CONTRIBUTOR_TURNSTILE_SECRET_KEY` | 注释 | 注册必需的人机验证密钥,在 Cloudflare 免费申请 |
+| `CONTRIBUTOR_TURNSTILE_SITE_KEY` / `CONTRIBUTOR_TURNSTILE_SECRET_KEY` | 注释 | 创建节点的人机验证(与极验二选一,Cloudflare 免费申请);已配极验时无需配置 |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM_NAME` | 注释 | 邮箱验证开启时必需 |
 | `RELAY_SPEED_PROBES` | 内置 2 个真实端点 | 节点测速探针(必填,1~16 个公网 HTTPS 地址)。已内置清华 TUNA 镜像(国内)+ jsDelivr(全球),可自行增删 |
 
@@ -246,6 +259,8 @@ docker exec osmium-relay node -e "fetch('http://127.0.0.1:49382/health').then(r 
 
 ### 常见问题
 
+- **门户显示错误码 CP-503 / 登录按钮灰色**:未配置极验人机验证,在 .env 填入 `GEETEST_CAPTCHA_ID` / `GEETEST_CAPTCHA_KEY` 后重启 osmium-server
+- **门户没有注册入口**:默认关闭网页注册,用 `docker exec -i osmium-server node src/provision-local.mjs contributor` 本地预置账号后登录(见部署步骤第 7 步)
 - **节点一直无法 verified**:核对 `node.json` 的 `id`/`password`/`ip` 与门户生成的一致,`userPort` 与 compose 映射一致;确认 `control-origin.json` 的 `address` 为服务器公网 IPv4
 - **节点一直显示测速中**:检查服务器出站 443 可达性,确认 `RELAY_SPEED_PROBES` 端点可用
 - **中继报权限错误**:执行 `chown -R 1000:1000 deploy/data/relay-data`
